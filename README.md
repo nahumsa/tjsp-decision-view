@@ -4,7 +4,25 @@ Small Python/uv scraper for TJSP eproc jurisprudence:
 
 `https://eproc1g.tjsp.jus.br/eproc/externo_controlador.php?acao=jurisprudencia@jurisprudencia/listar_resultados`
 
-It stores result metadata, visible card text, optional inteiro-teor HTML text, and a DuckDB FTS index. Runtime dependencies are `requests`, `selectolax`, and `duckdb`.
+It stores result metadata, visible card text, optional inteiro-teor HTML text, and a DuckDB FTS index. Runtime dependencies are `requests`, `selectolax`, `duckdb`, `pydantic`, and the OpenAI Python SDK.
+
+## Architecture
+
+The application is organized around dependency-inverted services:
+
+- `tjsp_scraper.service.ScrapeService` orchestrates batches through the narrow
+  `ScrapeClient` and `DocumentStore` protocols. `TJSPClient` and
+  `DuckDBDocumentStore` are replaceable infrastructure adapters.
+- `tjsp_llm_extractor.service.ExtractionService` depends on the
+  `ValueExtractor` and `ExtractionRepository` protocols. OpenAI and DuckDB are
+  wired in only by the CLI composition root.
+- Parsing, planning, schemas, quantitative normalization, validation, and
+  benchmark implementations remain separate domain responsibilities.
+- Services emit typed progress events; CLI modules own presentation and
+  concrete resource lifecycles.
+
+New providers or storage backends should implement the relevant protocol
+instead of adding provider-specific branches to the services.
 
 ## Install
 
