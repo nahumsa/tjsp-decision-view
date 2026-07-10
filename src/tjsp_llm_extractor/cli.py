@@ -19,7 +19,7 @@ from .schemas import (
     DEFAULT_EXTRACTION_NAME,
     parse_extraction_fields,
 )
-from .service import ExtractionRequest, ExtractionService
+from .service import ExtractionProgress, ExtractionRequest, ExtractionService
 
 
 def main() -> None:
@@ -164,16 +164,14 @@ def run_extract(args: argparse.Namespace) -> None:
     )
 
 
-def print_progress(
-    index: int, total: int, document_id: str, status: str, extracted_values: int
-) -> None:
+def print_progress(progress: ExtractionProgress) -> None:
     print(
         progress_message(
-            index=index,
-            total=total,
-            document_id=document_id,
-            status=status,
-            extracted_values=extracted_values,
+            index=progress.index,
+            total=progress.total,
+            document_id=progress.document_id,
+            status=progress.status,
+            extracted_values=progress.extracted_values,
         )
     )
 

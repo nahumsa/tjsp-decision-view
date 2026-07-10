@@ -22,7 +22,7 @@ from .search import search_documents
 from .models import SearchParams
 from .planning import parse_cli_date
 from .http import TJSPClient
-from .service import ScrapeRequest, ScrapeService
+from .service import ScrapeProgress, ScrapeRequest, ScrapeService
 
 
 def main() -> None:
@@ -191,21 +191,24 @@ def run_scrape(args: argparse.Namespace) -> None:
     client = TJSPClient(
         timeout=args.timeout, retries=args.retries, retry_sleep=args.retry_sleep
     )
-    with DuckDBDocumentStore(db_path) as store:
-        summary = ScrapeService(client, store, progress=print).run(
-            ScrapeRequest(
-                params=params,
-                max_pages=None if args.all_pages else args.max_pages,
-                fetch_full_text=not args.no_full_text,
-                fail_on_cap=args.all_pages,
-                split_document_types=not args.combined_document_types,
-                split_origins=args.split_origins,
-                date_field=args.date_field,
-                date_start=args.date_start,
-                date_end=args.date_end,
-                date_chunk_days=args.date_chunk_days,
+    try:
+        with DuckDBDocumentStore(db_path) as store:
+            summary = ScrapeService(client, store, progress=print_scrape_progress).run(
+                ScrapeRequest(
+                    params=params,
+                    max_pages=None if args.all_pages else args.max_pages,
+                    fetch_full_text=not args.no_full_text,
+                    fail_on_cap=args.all_pages,
+                    split_document_types=not args.combined_document_types,
+                    split_origins=args.split_origins,
+                    date_field=args.date_field,
+                    date_start=args.date_start,
+                    date_end=args.date_end,
+                    date_chunk_days=args.date_chunk_days,
+                )
             )
-        )
+    finally:
+        client.close()
     print(
         f"parsed={summary.parsed_documents} "
         f"unique_documents={summary.unique_documents} db={db_path}"
@@ -223,6 +226,14 @@ def run_search(args: argparse.Namespace) -> None:
             f"{row['score']:.4f}\t{row['id']}\t{row['document_type']}\t"
             f"{row['process_number'] or ''}\t{row['snippet']}"
         )
+
+
+def print_scrape_progress(progress: ScrapeProgress) -> None:
+    print(
+        f"types={progress.document_types} origins={progress.origins} "
+        f"{progress.date_range} page={progress.page} "
+        f"parsed={progress.parsed_documents} total_results={progress.total_results}"
+    )
 
 
 def split_csv(value: str) -> tuple[str, ...]:

@@ -27,14 +27,23 @@ class ExtractionSummary:
     values: int
 
 
+@dataclass(frozen=True)
+class ExtractionProgress:
+    index: int
+    total: int
+    document_id: str
+    status: str
+    extracted_values: int
+
+
 class ExtractionService:
     def __init__(
         self,
         repository: ExtractionRepository,
-        progress: Callable[[int, int, str, str, int], None] | None = None,
+        progress: Callable[[ExtractionProgress], None] | None = None,
     ) -> None:
         self.repository = repository
-        self.progress = progress or (lambda *_: None)
+        self.progress = progress or (lambda _: None)
 
     def extract(
         self,
@@ -56,7 +65,11 @@ class ExtractionService:
         extractor = extractor_factory()
         for index, document in enumerate(documents, start=1):
             document_id = str(document["id"])
-            self.progress(index, total_documents, document_id, "requesting", total_values)
+            self.progress(
+                ExtractionProgress(
+                    index, total_documents, document_id, "requesting", total_values
+                )
+            )
             values = extractor.extract(document, fields)
             self.repository.upsert(
                 extracted_data_row(
@@ -68,7 +81,11 @@ class ExtractionService:
                 )
             )
             total_values += len(values)
-            self.progress(index, total_documents, document_id, "saved", total_values)
+            self.progress(
+                ExtractionProgress(
+                    index, total_documents, document_id, "saved", total_values
+                )
+            )
         return ExtractionSummary(total_documents, total_values)
 
     def validate_existing(

@@ -29,12 +29,22 @@ class ScrapeSummary:
     batches: int
 
 
+@dataclass(frozen=True)
+class ScrapeProgress:
+    document_types: str
+    origins: str
+    date_range: str
+    page: int
+    parsed_documents: int
+    total_results: int
+
+
 class ScrapeService:
     def __init__(
         self,
         client: ScrapeClient,
         store: DocumentStore,
-        progress: Callable[[str], None] | None = None,
+        progress: Callable[[ScrapeProgress], None] | None = None,
     ) -> None:
         self.client = client
         self.store = store
@@ -54,38 +64,40 @@ class ScrapeService:
         total_parsed = 0
         seen_ids: set[str] = set()
 
-        try:
-            for batch in batches:
-                params = batch.params
-                for page in self.client.iter_pages(
-                    params,
-                    max_pages=request.max_pages,
-                    fail_on_cap=request.fail_on_cap,
-                ):
-                    documents = list(
-                        self.client.parse_documents(
-                            page.html,
-                            params.query,
-                            page.number,
-                            page.total_results,
-                        )
+        for batch in batches:
+            params = batch.params
+            for page in self.client.iter_pages(
+                params,
+                max_pages=request.max_pages,
+                fail_on_cap=request.fail_on_cap,
+            ):
+                documents = list(
+                    self.client.parse_documents(
+                        page.html,
+                        params.query,
+                        page.number,
+                        page.total_results,
                     )
-                    if request.fetch_full_text:
-                        for document in documents:
-                            if document.full_text_url:
-                                document.full_text = self.client.fetch_full_text(
-                                    document.full_text_url
-                                )
-                    self.store.upsert(documents)
-                    total_parsed += len(documents)
-                    seen_ids.update(document.id for document in documents)
-                    self.progress(
-                        f"types={batch.type_label} origins={batch.origin_label} "
-                        f"{batch.date_label} page={page.number} "
-                        f"parsed={len(documents)} total_results={page.total_results}"
+                )
+                if request.fetch_full_text:
+                    for document in documents:
+                        if document.full_text_url:
+                            document.full_text = self.client.fetch_full_text(
+                                document.full_text_url
+                            )
+                self.store.upsert(documents)
+                total_parsed += len(documents)
+                seen_ids.update(document.id for document in documents)
+                self.progress(
+                    ScrapeProgress(
+                        document_types=batch.type_label,
+                        origins=batch.origin_label,
+                        date_range=batch.date_label,
+                        page=page.number,
+                        parsed_documents=len(documents),
+                        total_results=page.total_results,
                     )
-            self.store.rebuild_search_index()
-        finally:
-            self.client.close()
+                )
+        self.store.rebuild_search_index()
 
         return ScrapeSummary(total_parsed, len(seen_ids), len(batches))

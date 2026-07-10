@@ -112,7 +112,7 @@ class ScrapeServiceTests(unittest.TestCase):
         self.assertEqual((summary.parsed_documents, summary.unique_documents), (1, 1))
         self.assertEqual(store.documents[0].full_text, "downloaded body")
         self.assertTrue(store.index_rebuilt)
-        self.assertTrue(client.closed)
+        self.assertFalse(client.closed)
 
 
 if __name__ == "__main__":
