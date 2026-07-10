@@ -17,7 +17,7 @@ from .constants import (
     DEFAULT_TIMEOUT_SECONDS,
     TJSP_RESULT_CAP,
 )
-from .repository import connect
+from .repository import DuckDBDocumentStore, connect
 from .search import search_documents
 from .models import SearchParams
 from .planning import parse_cli_date
@@ -191,21 +191,21 @@ def run_scrape(args: argparse.Namespace) -> None:
     client = TJSPClient(
         timeout=args.timeout, retries=args.retries, retry_sleep=args.retry_sleep
     )
-    summary = ScrapeService(client, progress=print).run(
-        ScrapeRequest(
-            params=params,
-            db_path=db_path,
-            max_pages=None if args.all_pages else args.max_pages,
-            fetch_full_text=not args.no_full_text,
-            fail_on_cap=args.all_pages,
-            split_document_types=not args.combined_document_types,
-            split_origins=args.split_origins,
-            date_field=args.date_field,
-            date_start=args.date_start,
-            date_end=args.date_end,
-            date_chunk_days=args.date_chunk_days,
+    with DuckDBDocumentStore(db_path) as store:
+        summary = ScrapeService(client, store, progress=print).run(
+            ScrapeRequest(
+                params=params,
+                max_pages=None if args.all_pages else args.max_pages,
+                fetch_full_text=not args.no_full_text,
+                fail_on_cap=args.all_pages,
+                split_document_types=not args.combined_document_types,
+                split_origins=args.split_origins,
+                date_field=args.date_field,
+                date_start=args.date_start,
+                date_end=args.date_end,
+                date_chunk_days=args.date_chunk_days,
+            )
         )
-    )
     print(
         f"parsed={summary.parsed_documents} "
         f"unique_documents={summary.unique_documents} db={db_path}"

@@ -7,7 +7,7 @@ from pathlib import Path
 from tjsp_scraper.constants import DEFAULT_DB_PATH
 from tjsp_scraper.db import connect, init_db
 
-from .repository import init_extraction_db
+from .repository import DuckDBExtractionRepository, init_extraction_db
 from .client import (
     DEFAULT_API_MODE,
     DEFAULT_MAX_RETRIES,
@@ -129,7 +129,9 @@ def run_extract(args: argparse.Namespace) -> None:
             include_existing=args.include_existing,
             where_sql=args.where,
         )
-        service = ExtractionService(con, progress=print_progress)
+        service = ExtractionService(
+            DuckDBExtractionRepository(con), progress=print_progress
+        )
         if args.validate_existing:
             summary = service.validate_existing(request, fields)
             print(

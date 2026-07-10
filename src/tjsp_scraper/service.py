@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable
 
-from .http import TJSPClient
+from .interfaces import DocumentStore, ScrapeClient
 from .models import SearchParams
 from .planning import BatchPlanner, DateField
-from .repository import connect, init_db, upsert_documents
-from .search import rebuild_fts
 
 
 @dataclass(frozen=True)
 class ScrapeRequest:
     params: SearchParams
-    db_path: Path
     max_pages: int | None
     fetch_full_text: bool = True
     fail_on_cap: bool = False
@@ -36,14 +32,15 @@ class ScrapeSummary:
 class ScrapeService:
     def __init__(
         self,
-        client: TJSPClient,
+        client: ScrapeClient,
+        store: DocumentStore,
         progress: Callable[[str], None] | None = None,
     ) -> None:
         self.client = client
+        self.store = store
         self.progress = progress or (lambda _: None)
 
     def run(self, request: ScrapeRequest) -> ScrapeSummary:
-        request.db_path.parent.mkdir(parents=True, exist_ok=True)
         planner = BatchPlanner(
             params=request.params,
             split_document_types=request.split_document_types,
@@ -58,38 +55,36 @@ class ScrapeService:
         seen_ids: set[str] = set()
 
         try:
-            with connect(request.db_path) as connection:
-                init_db(connection)
-                for batch in batches:
-                    params = batch.params
-                    for page in self.client.iter_pages(
-                        params,
-                        max_pages=request.max_pages,
-                        fail_on_cap=request.fail_on_cap,
-                    ):
-                        documents = list(
-                            self.client.parse_documents(
-                                page.html,
-                                params.query,
-                                page.number,
-                                page.total_results,
-                            )
+            for batch in batches:
+                params = batch.params
+                for page in self.client.iter_pages(
+                    params,
+                    max_pages=request.max_pages,
+                    fail_on_cap=request.fail_on_cap,
+                ):
+                    documents = list(
+                        self.client.parse_documents(
+                            page.html,
+                            params.query,
+                            page.number,
+                            page.total_results,
                         )
-                        if request.fetch_full_text:
-                            for document in documents:
-                                if document.full_text_url:
-                                    document.full_text = self.client.fetch_full_text(
-                                        document.full_text_url
-                                    )
-                        upsert_documents(connection, documents)
-                        total_parsed += len(documents)
-                        seen_ids.update(document.id for document in documents)
-                        self.progress(
-                            f"types={batch.type_label} origins={batch.origin_label} "
-                            f"{batch.date_label} page={page.number} "
-                            f"parsed={len(documents)} total_results={page.total_results}"
-                        )
-                rebuild_fts(connection)
+                    )
+                    if request.fetch_full_text:
+                        for document in documents:
+                            if document.full_text_url:
+                                document.full_text = self.client.fetch_full_text(
+                                    document.full_text_url
+                                )
+                    self.store.upsert(documents)
+                    total_parsed += len(documents)
+                    seen_ids.update(document.id for document in documents)
+                    self.progress(
+                        f"types={batch.type_label} origins={batch.origin_label} "
+                        f"{batch.date_label} page={page.number} "
+                        f"parsed={len(documents)} total_results={page.total_results}"
+                    )
+            self.store.rebuild_search_index()
         finally:
             self.client.close()
 
