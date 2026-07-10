@@ -1,0 +1,38 @@
+[project]
+name = "tjsp-scraper"
+version = "0.1.0"
+description = "Scrape TJSP eproc jurisprudence into DuckDB with full text search."
+readme = "README.md"
+authors = [
+    { name = "nahumsa" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.5.4",
+    "openai>=2.43.0",
+    "pydantic>=2.13.4",
+    "requests>=2.34.2",
+    "selectolax>=0.4.10",
+]
+
+[project.optional-dependencies]
+benchmarks = [
+    "beautifulsoup4>=4.12.0",
+    "lxml>=5.0.0",
+    "pyquery>=2.0.0",
+]
+
+[project.scripts]
+tjsp-scraper = "tjsp_scraper:main"
+tjsp-llm-extractor = "tjsp_llm_extractor:main"
+tjsp-parser-benchmarks = "tjsp_scraper.benchmarks.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.21",
+    "ty>=0.0.58",
+]
