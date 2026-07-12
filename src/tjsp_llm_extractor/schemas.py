@@ -7,6 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 DEFAULT_EXTRACTION_NAME = "legal_values_v1"
 DEFAULT_EXTRACTION_FIELDS = {
+    "decision_summary": (
+        "Resumo claro e autossuficiente da decisão em português brasileiro, em 2 a 3 "
+        "frases. Identifique a controvérsia, o fundamento determinante e o resultado, "
+        "sem inventar fatos, valores ou fundamentos e sem repetir cabeçalhos da ementa."
+    ),
     "decision_outcome": "Resultado prático do julgamento ou decisão.",
     "claim_value": "Valor da causa ou valor pedido, se mencionado.",
     "awarded_value": "Valor total concedido, arbitrado ou mantido pela decisão.",
