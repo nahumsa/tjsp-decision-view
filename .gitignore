@@ -1,15 +1,24 @@
 # Python-generated files
 __pycache__/
-*.py[oc]
+*.py[cod]
 build/
 dist/
 wheels/
-*.egg-info
+*.egg-info/
+.venv/
 
-# Virtual environments
-.venv
+# Frontend build and dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/.env
+frontend/*.tsbuildinfo
 
-# Scraper outputs
+# Backend local environment
+backend/.venv/
+backend/.env
+
+# Local configuration and scraper outputs
+.env
 data/
 *.duckdb
 *.duckdb.wal

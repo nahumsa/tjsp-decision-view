@@ -82,6 +82,35 @@ uv run tjsp-scraper search --db data/tjsp.duckdb "dano moral"
 
 The underlying table is `documents`; the FTS index is recreated after each scrape with DuckDB's `fts` extension.
 
+## Web frontend
+
+A separate React/Vite search interface lives in [`frontend/`](frontend/). It is deployed independently and connects to an HTTP API through `VITE_API_URL`; see [`frontend/README.md`](frontend/README.md) for setup and the expected API contract.
+
+## Search API
+
+The independent read-only FastAPI service in [`backend/`](backend/) exposes the DuckDB FTS index to the frontend. See [`backend/README.md`](backend/README.md) for configuration and endpoints. Scraping, API serving, and the web interface can be run and deployed separately.
+
+## Docker Compose
+
+Choose the DuckDB file from `data/` and start the API and web interface:
+
+```bash
+cp .env.example .env
+# Edit TJSP_DB_FILE if needed, then:
+docker compose up --build
+```
+
+Open `http://localhost:8080`. Nginx serves the frontend and proxies `/api` to FastAPI, so the API is not exposed directly on the host.
+
+The scraper is an opt-in tool profile and writes to the mounted `data/` directory:
+
+```bash
+docker compose --profile tools run --rm scraper \
+  scrape --query "indenizacao" --max-pages 2 --db data/tjsp.duckdb
+```
+
+Stop the application with `docker compose down`.
+
 ## Extract values with OpenAI
 
 The LLM extractor lives in the separate `tjsp_llm_extractor` package and runs as its own command. After scraping, send stored document text to OpenAI and write normalized values into DuckDB:
@@ -148,6 +177,30 @@ uv run tjsp-llm-extractor \
   --model "gpt-4.1-mini" \
   --field "insurance_policy_limit:Limite da apolice de seguro mencionado na decisao" \
   --field "settlement_value:Valor de acordo homologado, se houver"
+```
+
+Generate only the concise decision summaries used by the web result cards:
+
+```bash
+uv run tjsp-llm-extractor \
+  --db data/tjsp.duckdb \
+  --model "gpt-4.1-mini" \
+  --extraction-name "decision_summaries_v1" \
+  --field "decision_summary:Resumo claro e autossuficiente da decisão em português brasileiro, em 2 a 3 frases. Identifique a controvérsia, o fundamento determinante e o resultado, sem inventar informações." \
+  --limit 100
+```
+
+The API automatically uses the newest non-empty `decision_summary` for each document. Until one exists, the frontend formats the original TJSP summary into readable sentence case and removes common ementa section headings.
+
+With Docker Compose, run it against the same mounted database through the opt-in extractor service:
+
+```bash
+OPENAI_API_KEY="..." docker compose --profile tools run --rm extractor \
+  --db data/tjsp_jurisprudencia.duckdb \
+  --model "gpt-4.1-mini" \
+  --extraction-name "decision_summaries_v1" \
+  --field "decision_summary:Resuma a controvérsia, o fundamento determinante e o resultado em 2 a 3 frases." \
+  --limit 100
 ```
 
 Useful options:
