@@ -1,17 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, Gavel, Menu, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, Gavel, Menu, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { ApiUnavailableError, getDocument, searchDemo, searchDocuments } from './api'
 import type { SearchDocument, SearchFilters, SearchResponse } from './types'
 import DocumentReader from './DocumentReader'
 import ReaderErrorBoundary from './ReaderErrorBoundary'
 
 const emptyFilters: SearchFilters = { documentType: '', dateFrom: '', dateTo: '' }
+const RECENT_SEARCHES_KEY = 'tjsp-recent-searches'
+const MAX_RECENT_SEARCHES = 6
 
 const formatDate = (value?: string | null) => value
   ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' }).format(new Date(`${value.slice(0, 10)}T00:00:00Z`))
   : '—'
+
+const formatIsoDate = (value: Date) => value.toISOString().slice(0, 10)
+
+function loadRecentSearches(): string[] {
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(RECENT_SEARCHES_KEY) || '[]')
+    return Array.isArray(stored) ? stored.filter((value): value is string => typeof value === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 function formatDecisionSummary(value?: string | null) {
   if (!value) return 'Decisão judicial sem resumo disponível.'
@@ -47,20 +60,24 @@ function highlight(text: string, query: string) {
 }
 
 function App() {
-  const [input, setInput] = useState('dano moral')
-  const [query, setQuery] = useState('dano moral')
+  const [input, setInput] = useState('')
+  const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<SearchFilters>(emptyFilters)
   const [result, setResult] = useState<SearchResponse | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false)
+  const [hasSearched, setHasSearched] = useState(false)
   const [error, setError] = useState('')
   const [demoMode, setDemoMode] = useState(false)
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<SearchDocument | null>(null)
   const [drawerLoading, setDrawerLoading] = useState(false)
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [recentSearches, setRecentSearches] = useState(loadRecentSearches)
   const searchRef = useRef<HTMLInputElement>(null)
+  const resultsRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
+    if (!hasSearched) return
     const controller = new AbortController()
     setLoading(true)
     setError('')
@@ -77,7 +94,7 @@ function App() {
       })
       .finally(() => setLoading(false))
     return () => controller.abort()
-  }, [query, filters, page, demoMode])
+  }, [query, filters, page, demoMode, hasSearched])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -90,8 +107,24 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    if (!hasSearched) return
+    window.setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0)
+  }, [hasSearched, query])
+
   function submit(event: React.FormEvent) {
-    event.preventDefault(); setPage(1); setQuery(input.trim())
+    event.preventDefault(); runSearch(input)
+  }
+
+  function runSearch(value: string) {
+    const term = value.trim()
+    setPage(1); setQuery(term); setHasSearched(true)
+    if (!term) return
+    setRecentSearches((current) => {
+      const next = [term, ...current.filter((item) => item.toLocaleLowerCase('pt-BR') !== term.toLocaleLowerCase('pt-BR'))].slice(0, MAX_RECENT_SEARCHES)
+      window.localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next))
+      return next
+    })
   }
 
   async function openDocument(document: SearchDocument) {
@@ -106,6 +139,23 @@ function App() {
     setPage(1); setFilters((current) => ({ ...current, [key]: value }))
   }
 
+  function setDateRange(start: Date, end: Date) {
+    setPage(1)
+    setFilters((current) => ({ ...current, dateFrom: formatIsoDate(start), dateTo: formatIsoDate(end) }))
+  }
+
+  function setRecentDays(days: number) {
+    const end = new Date()
+    const start = new Date(end)
+    start.setDate(end.getDate() - days + 1)
+    setDateRange(start, end)
+  }
+
+  function setCurrentMonth() {
+    const today = new Date()
+    setDateRange(new Date(today.getFullYear(), today.getMonth(), 1), today)
+  }
+
   const totalPages = Math.max(1, Math.ceil((result?.total ?? 0) / (result?.page_size ?? 10)))
   const activeFilterCount = Object.values(filters).filter(Boolean).length
 
@@ -116,15 +166,16 @@ function App() {
           <span className="brand-mark"><Gavel size={20} strokeWidth={1.8} /></span>
           <span><strong>Jurisprudência</strong><small>Tribunal de Justiça de São Paulo</small></span>
         </a>
-        <nav><a href="#pesquisa" className="active">Pesquisa</a><a href="#sobre">Sobre o acervo</a></nav>
         <button className="mobile-menu" aria-label="Abrir menu"><Menu /></button>
       </header>
 
       <main>
         <section className="hero" id="pesquisa">
-          <div className="eyebrow"><span /> ACERVO DE DECISÕES JUDICIAIS</div>
-          <h1>Encontre precedentes.<br /><em>Construa argumentos.</em></h1>
-          <p>Pesquisa textual em decisões e acórdãos do TJSP, com acesso direto às fontes oficiais.</p>
+          <div className="hero-intro">
+            <div className="eyebrow"><span /> ACERVO DE DECISÕES JUDICIAIS</div>
+            <h1>Encontre precedentes.<br /><em>Construa argumentos.</em></h1>
+            <p>Pesquisa textual em decisões e acórdãos do TJSP, com acesso direto às fontes oficiais.</p>
+          </div>
           <form className="search-box" onSubmit={submit}>
             <Search aria-hidden="true" />
             <input ref={searchRef} value={input} onChange={(event) => setInput(event.target.value)}
@@ -132,48 +183,63 @@ function App() {
             <kbd>/</kbd>
             <button type="submit">Pesquisar</button>
           </form>
-          <div className="suggestions"><span>Experimente:</span>
-            {['dano moral', 'plano de saúde', 'tutela de urgência'].map((term) =>
-              <button key={term} onClick={() => { setInput(term); setQuery(term); setPage(1) }}>{term}</button>)}
+          <div className="advanced-controls">
+            <button type="button" className="advanced-toggle" onClick={() => setAdvancedOpen((open) => !open)}><SlidersHorizontal size={15} /> Busca avançada {activeFilterCount > 0 && <b>{activeFilterCount}</b>}</button>
           </div>
+          {!input.trim() && recentSearches.length > 0 && <div className="recent-searches">
+            <span>Pesquisas recentes</span>
+            {recentSearches.map((term) => <button type="button" key={term} onClick={() => { setInput(term); runSearch(term) }}><Search size={12} />{term}</button>)}
+          </div>}
+          {advancedOpen && <section className="advanced-search" aria-label="Busca avançada">
+            <div className="advanced-group">
+              <span>Tipo de documento</span>
+              <div className="type-options">
+                {['', 'Acórdão', 'Decisão monocrática'].map((type) => <button type="button" key={type || 'all'} className={filters.documentType === type ? 'selected' : ''} onClick={() => updateFilter('documentType', type)}>{type || 'Todos'}</button>)}
+              </div>
+            </div>
+            <div className="advanced-group date-range">
+              <span><CalendarDays size={15} /> Julgamento</span>
+              <div className="date-inputs">
+                <label>De<input type="date" value={filters.dateFrom} onChange={(event) => updateFilter('dateFrom', event.target.value)} /></label>
+                <span>até</span>
+                <label>Até<input type="date" value={filters.dateTo} onChange={(event) => updateFilter('dateTo', event.target.value)} /></label>
+              </div>
+              <div className="date-presets"><button type="button" onClick={() => setRecentDays(7)}>Últimos 7 dias</button><button type="button" onClick={setCurrentMonth}>Este mês</button><button type="button" onClick={() => setFilters((current) => ({ ...current, dateFrom: '', dateTo: '' }))}>Limpar datas</button></div>
+            </div>
+            {activeFilterCount > 0 && <button type="button" className="clear" onClick={() => { setFilters(emptyFilters); setPage(1) }}><RotateCcw size={15} /> Limpar filtros</button>}
+          </section>}
         </section>
 
-        <section className="workspace">
-          <button className="filter-toggle" onClick={() => setFiltersOpen(true)}>
-            <SlidersHorizontal size={18} /> Filtros {activeFilterCount > 0 && <b>{activeFilterCount}</b>}
-          </button>
-          <aside className={`filters ${filtersOpen ? 'open' : ''}`}>
-            <div className="filter-heading"><h2>Refinar pesquisa</h2><button onClick={() => setFiltersOpen(false)}><X /></button></div>
+        {hasSearched && <section className="workspace" ref={resultsRef}>
+          <aside className="filters filters-results">
+            <div className="filter-heading"><h2>Refinar pesquisa</h2></div>
             <div className="filter-group">
               <label>Tipo de documento</label>
-              {['', 'Acórdão', 'Decisão Monocrática'].map((type) => (
-                <label className="radio-row" key={type || 'all'}>
-                  <input type="radio" name="type" checked={filters.documentType === type}
-                    onChange={() => updateFilter('documentType', type)} />
-                  <span>{type || 'Todos os documentos'}</span>
-                </label>
-              ))}
+              {['', 'Acórdão', 'Decisão monocrática'].map((type) => <label className="radio-row" key={type || 'all'}>
+                <input type="radio" name="result-type" checked={filters.documentType === type} onChange={() => updateFilter('documentType', type)} />
+                <span>{type || 'Todos os documentos'}</span>
+              </label>)}
             </div>
             <div className="filter-group">
               <label><CalendarDays size={15} /> Data do julgamento</label>
-              <div className="date-field"><span>De</span><input type="date" value={filters.dateFrom} onChange={(e) => updateFilter('dateFrom', e.target.value)} /></div>
-              <div className="date-field"><span>Até</span><input type="date" value={filters.dateTo} onChange={(e) => updateFilter('dateTo', e.target.value)} /></div>
+              <div className="date-field"><span>De</span><input type="date" value={filters.dateFrom} onChange={(event) => updateFilter('dateFrom', event.target.value)} /></div>
+              <div className="date-field"><span>Até</span><input type="date" value={filters.dateTo} onChange={(event) => updateFilter('dateTo', event.target.value)} /></div>
+              <div className="date-presets"><button type="button" onClick={() => setRecentDays(7)}>7 dias</button><button type="button" onClick={setCurrentMonth}>Este mês</button></div>
             </div>
-            {activeFilterCount > 0 && <button className="clear" onClick={() => { setFilters(emptyFilters); setPage(1) }}><RotateCcw size={15} /> Limpar filtros</button>}
+            {activeFilterCount > 0 && <button type="button" className="clear" onClick={() => { setFilters(emptyFilters); setPage(1) }}><RotateCcw size={15} /> Limpar filtros</button>}
           </aside>
-
           <div className="results">
             <div className="results-head">
-              <div><h2>Resultados para “{query || 'todos os documentos'}”</h2>
-                <p>{loading ? 'Pesquisando no acervo…' : `${result?.total ?? 0} documentos encontrados`}{result?.query_time_ms ? ` em ${result.query_time_ms} ms` : ''}</p></div>
+              <div>{hasSearched ? <><h2>Resultados para “{query || 'todos os documentos'}”</h2>
+                <p>{loading ? 'Pesquisando no acervo…' : `${result?.total ?? 0} documentos encontrados`}{result?.query_time_ms ? ` em ${result.query_time_ms} ms` : ''}</p></> : <><h2>Pronto para pesquisar</h2><p>Use um tema, tese ou número de processo para consultar o acervo.</p></>}</div>
               {demoMode && <span className="demo-badge">Prévia com dados demonstrativos</span>}
             </div>
 
-            {error && <div className="state-card"><strong>Não foi possível pesquisar</strong><p>{error}</p><button onClick={() => setQuery(`${query} `)}>Tentar novamente</button></div>}
-            {loading && <div className="loading-list">{[1, 2, 3].map((n) => <div className="skeleton" key={n}><i /><i /><i /></div>)}</div>}
-            {!loading && !error && result?.items.length === 0 && <div className="state-card"><BookOpen /><strong>Nenhum documento encontrado</strong><p>Tente termos mais amplos ou remova alguns filtros.</p></div>}
+            {hasSearched && error && <div className="state-card"><strong>Não foi possível pesquisar</strong><p>{error}</p><button onClick={() => setQuery(`${query} `)}>Tentar novamente</button></div>}
+            {hasSearched && loading && <div className="loading-list">{[1, 2, 3].map((n) => <div className="skeleton" key={n}><i /><i /><i /></div>)}</div>}
+            {hasSearched && !loading && !error && result?.items.length === 0 && <div className="state-card"><BookOpen /><strong>Nenhum documento encontrado</strong><p>Tente termos mais amplos ou remova alguns filtros.</p></div>}
 
-            {!loading && !error && <div className="result-list">
+            {hasSearched && !loading && !error && <div className="result-list">
               {result?.items.map((doc, index) => (
                 <article className="result-card" key={doc.id} onClick={() => openDocument(doc)}>
                   <div className="rank">{String((page - 1) * 10 + index + 1).padStart(2, '0')}</div>
@@ -195,16 +261,15 @@ function App() {
               ))}
             </div>}
 
-            {!loading && totalPages > 1 && <div className="pagination">
+            {hasSearched && !loading && totalPages > 1 && <div className="pagination">
               <button disabled={page === 1} onClick={() => setPage((p) => p - 1)}><ArrowLeft /> Anterior</button>
               <span>Página <b>{page}</b> de {totalPages}</span>
               <button disabled={page === totalPages} onClick={() => setPage((p) => p + 1)}>Próxima <ArrowRight /></button>
             </div>}
           </div>
-        </section>
+        </section>}
       </main>
 
-      {filtersOpen && <div className="filter-scrim" onClick={() => setFiltersOpen(false)} />}
       {selected && <ReaderErrorBoundary key={selected.id} onClose={() => setSelected(null)}><DocumentReader document={selected} loading={drawerLoading} initialQuery={query} onClose={() => setSelected(null)} summary={cardSummary(selected)} formatDate={formatDate} /></ReaderErrorBoundary>}
     </div>
   )
