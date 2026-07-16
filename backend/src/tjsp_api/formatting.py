@@ -11,9 +11,12 @@ SECTION_PATTERN = re.compile(
     re.IGNORECASE,
 )
 HEADING_PATTERN = re.compile(
-    r"(?:^|(?<!I\.)(?<!II\.)(?<!III\.)(?<!IV\.)(?<!V\.)\s+)"
-    r"(RELATÓRIO|FUNDAMENTAÇÃO|VOTO|DISPOSITIVO|ACÓRDÃO|DECISÃO)"
+    r"(?:^|(?<!I\.)(?<!II\.)(?<!III\.)(?<!IV\.)(?<!V\.)(?<!DO)\s+)"
+    r"(RELATÓRIO|FUNDAMENTAÇÃO|VOTO|DISPOSITIVO|ACÓRDÃO)"
     r"(?=\s*[:\n]|\s+[A-ZÀ-ÖØ-Þ])\s*:?"
+)
+DECISION_HEADING_PATTERN = re.compile(
+    r"(?:^|\s+)(DECISÃO)(?=\s*[:\n])\s*:?"
 )
 NUMBERED_PARAGRAPH_PATTERN = re.compile(
     r"\s+(\d{1,2})\.\s+(?=[A-ZÀ-ÖØ-Þ])"
@@ -36,6 +39,9 @@ def legal_text_to_markdown(value: object) -> str:
         text,
     )
     text = HEADING_PATTERN.sub(
+        lambda match: f"\n\n## {match.group(1).upper()}\n\n", text
+    )
+    text = DECISION_HEADING_PATTERN.sub(
         lambda match: f"\n\n## {match.group(1).upper()}\n\n", text
     )
     text = NUMBERED_PARAGRAPH_PATTERN.sub(r"\n\n**\1.** ", text)
